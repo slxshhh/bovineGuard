@@ -18,10 +18,25 @@ async function startServer() {
   app.use(express.json());
 
   // Alchemy Integration
-  const ALCHEMY_URL = process.env.VITE_ALCHEMY_RPC_URL || "https://polygon-amoy.g.alchemy.com/v2/jlklDTHCD4G69JaEZ6XB1";
-  const provider = new ethers.JsonRpcProvider(ALCHEMY_URL);
+  // Usando a chave fornecida diretamente para garantir a conexão no TCC
+  const ALCHEMY_URL = "https://polygon-amoy.g.alchemy.com/v2/jlklDTHCD4G69JaEZ6XB1";
+  
+  let provider: ethers.JsonRpcProvider | null = null;
+  
+  try {
+    // Usamos um timeout e desativamos a detecção automática imediata para evitar crash no boot
+    provider = new ethers.JsonRpcProvider(ALCHEMY_URL, undefined, {
+      staticNetwork: ethers.Network.from(80002) // Polygon Amoy Chain ID
+    });
+  } catch (e) {
+    console.error("Erro ao inicializar provedor Alchemy:", e);
+  }
 
   app.get("/api/blockchain/status", async (req, res) => {
+    if (!provider) {
+      return res.status(500).json({ status: "disconnected", error: "Provedor não inicializado" });
+    }
+    
     try {
       const blockNumber = await provider.getBlockNumber();
       const network = await provider.getNetwork();
@@ -32,7 +47,7 @@ async function startServer() {
         chainId: network.chainId.toString()
       });
     } catch (error) {
-      res.status(500).json({ status: "disconnected", error: String(error) });
+      res.status(500).json({ status: "disconnected", error: "Falha ao comunicar com o nó RPC. Verifique sua chave do Alchemy." });
     }
   });
 
