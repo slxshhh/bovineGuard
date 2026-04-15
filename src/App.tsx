@@ -8,9 +8,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { AlertCircle, CheckCircle2, ShieldAlert, ShieldCheck, XCircle, ArrowRight, History, Info } from "lucide-react";
+import { AlertCircle, CheckCircle2, ShieldAlert, ShieldCheck, XCircle, ArrowRight, History, Info, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useAnomalies, LogType } from "@/context/AnomalyContext";
 import LedgerView from "@/components/views/LedgerView";
 import AnomaliesView from "@/components/views/AnomaliesView";
@@ -19,6 +19,25 @@ export default function App() {
   const [alert, setAlert] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const { logs, addLog, currentView, isLoading, walletAddress, connectWallet } = useAnomalies();
+
+  const [blockchainMetrics, setBlockchainMetrics] = useState<any>(null);
+
+  useEffect(() => {
+    const fetchMetrics = async () => {
+      try {
+        const response = await fetch('/api/blockchain/status');
+        if (!response.ok) throw new Error(`Server responded with ${response.status}`);
+        const data = await response.json();
+        setBlockchainMetrics(data);
+      } catch (error) {
+        // Silently fail or log minimally to avoid console spam during restarts
+        console.debug('Metrics sync paused:', error);
+      }
+    };
+    fetchMetrics();
+    const interval = setInterval(fetchMetrics, 10000); // Update every 10s
+    return () => clearInterval(interval);
+  }, []);
 
   const simulateProcess = async (type: string) => {
     if (!walletAddress && type !== 'authority') {
@@ -39,7 +58,10 @@ export default function App() {
       'duplicity': { dna: "ATCG", sender: walletAddress || "0xAdmin" },
       'authority': { dna: "GCTA", sender: "0xHacker" },
       'dna': { dna: "ATCG_INVALID", sender: walletAddress || "0xAdmin" },
-      'success': { dna: "GGAA", sender: walletAddress || "0xAdmin" }
+      'success': { 
+        dna: `DNA_${Math.random().toString(36).substring(2, 7).toUpperCase()}`, 
+        sender: walletAddress || "0xAdmin" 
+      }
     };
 
     const { dna, sender } = scenarios[type];
@@ -129,6 +151,45 @@ export default function App() {
     }
   };
 
+  const [simulatorEnabled, setSimulatorEnabled] = useState(false);
+
+  useEffect(() => {
+    const checkSimulatorStatus = async () => {
+      try {
+        const response = await fetch('/api/simulator/status');
+        const data = await response.json();
+        setSimulatorEnabled(data.enabled);
+      } catch (error) {
+        console.error('Failed to fetch simulator status:', error);
+      }
+    };
+    checkSimulatorStatus();
+  }, []);
+
+  const toggleSimulator = async () => {
+    const newState = !simulatorEnabled;
+    try {
+      const response = await fetch("/api/simulator/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: newState })
+      });
+      
+      if (response.ok) {
+        setSimulatorEnabled(newState);
+        addLog({
+          type: newState ? 'success' : 'warning',
+          message: newState ? 'SIMULADOR DE TRÁFEGO ATIVADO' : 'SIMULADOR DE TRÁFEGO DESATIVADO',
+          hash: 'N/A',
+          isPreFlight: true,
+          details: newState ? 'Iniciando fluxo automatizado de transações legítimas e maliciosas para teste de estresse.' : 'Fluxo automatizado interrompido.'
+        });
+      }
+    } catch (error) {
+      console.error("Failed to toggle simulator:", error);
+    }
+  };
+
   return (
     <MainLayout>
       {isLoading ? (
@@ -144,6 +205,16 @@ export default function App() {
               <p className="text-muted-foreground">Monitoramento de integridade e auditoria de transações.</p>
             </div>
             <div className="flex gap-2">
+              <Button 
+                variant={simulatorEnabled ? "destructive" : "outline"} 
+                size="sm" 
+                onClick={toggleSimulator}
+                className={cn("gap-2", !simulatorEnabled && "border-primary/50 text-primary")}
+              >
+                <RefreshCw className={cn("w-4 h-4", simulatorEnabled && "animate-spin")} />
+                {simulatorEnabled ? "Parar Simulador" : "Ativar Simulador TCC"}
+              </Button>
+              <div className="w-px h-8 bg-border mx-2" />
               <Button variant="outline" size="sm" onClick={() => simulateProcess('dna')} disabled={loading} className="border-yellow-500/50 text-yellow-500 hover:bg-yellow-500/10">
                 DNA Inválido
               </Button>
@@ -222,8 +293,8 @@ export default function App() {
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             <MetricCard 
               title="Total de Embriões" 
-              value="1,284" 
-              description="+12 desde o último bloco"
+              value={blockchainMetrics?.totalEmbryos?.toString() || "0"} 
+              description="Tokens registrados no Ledger"
               icon={<CheckCircle2 className="w-4 h-4 text-primary" />}
             />
             <MetricCard 
@@ -242,8 +313,8 @@ export default function App() {
             />
             <MetricCard 
               title="Latência da Rede" 
-              value="24ms" 
-              description="Tempo médio de resposta"
+              value={blockchainMetrics?.latency || "---"} 
+              description="Tempo de resposta RPC"
               icon={<CheckCircle2 className="w-4 h-4 text-primary" />}
             />
           </div>
@@ -306,6 +377,10 @@ export default function App() {
                 </div>
 
                 <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Status dos Nós (RPC)</span>
+                    <span className="text-primary font-mono">{blockchainMetrics?.nodeStatus || "Verificando..."}</span>
+                  </div>
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-muted-foreground">Consenso (PoA)</span>
                     <span className="text-primary">98.2%</span>

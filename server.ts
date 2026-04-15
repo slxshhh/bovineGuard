@@ -38,13 +38,34 @@ async function startServer() {
     }
     
     try {
+      const start = Date.now();
       const blockNumber = await provider.getBlockNumber();
+      const latency = Date.now() - start;
+      
       const network = await provider.getNetwork();
+      
+      // Contagem de embriões (Baseado no Ledger local + Simulação de Contrato)
+      let totalEmbryos = 0;
+      try {
+        const ledgerPath = path.join(process.cwd(), 'ledger.json');
+        if (fs.existsSync(ledgerPath)) {
+          const content = fs.readFileSync(ledgerPath, 'utf8');
+          const ledgerData = content ? JSON.parse(content) : {};
+          totalEmbryos = Object.keys(ledgerData).length;
+        }
+      } catch (e) {
+        console.error("Error reading ledger for metrics:", e);
+        totalEmbryos = 0;
+      }
+
       res.json({ 
         status: "connected", 
         blockNumber, 
         networkName: network.name,
-        chainId: network.chainId.toString()
+        chainId: network.chainId.toString(),
+        latency: `${latency}ms`,
+        totalEmbryos: totalEmbryos,
+        nodeStatus: "Ativo (Alchemy Node)"
       });
     } catch (error) {
       res.status(500).json({ status: "disconnected", error: "Falha ao comunicar com o nó RPC. Verifique sua chave do Alchemy." });
@@ -63,7 +84,16 @@ async function startServer() {
       // 2. Simulação de validação de regras de negócio
       const isHacker = sender === "0xHacker";
       const isInvalidDNA = dna.includes("INVALID");
-      const isDuplicated = dna === "ATCG"; // Mock de duplicidade para teste
+      
+      // Check real duplicity in ledger
+      let isDuplicated = false;
+      try {
+        const ledgerPath = path.join(__dirname, 'ledger.json');
+        const ledgerData = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+        isDuplicated = !!ledgerData[dnaHash];
+      } catch (e) {
+        isDuplicated = false;
+      }
 
       const diagnostic = {
         is_valid: !isHacker && !isInvalidDNA && !isDuplicated,
@@ -102,6 +132,23 @@ async function startServer() {
         ]
       };
 
+      // Persistência no Ledger local para contabilização
+      try {
+        const ledgerPath = path.join(__dirname, 'ledger.json');
+        const ledgerData = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+        
+        ledgerData[dnaHash] = {
+          owner: sender,
+          dna: dna,
+          timestamp: Date.now() / 1000,
+          status: "VALIDADO"
+        };
+        
+        fs.writeFileSync(ledgerPath, JSON.stringify(ledgerData, null, 4));
+      } catch (e) {
+        console.error("Erro ao atualizar Ledger:", e);
+      }
+
       res.json({
         success: true,
         hash: dnaHash,
@@ -117,17 +164,15 @@ async function startServer() {
 
   app.get("/api/ledger", async (req, res) => {
     try {
-      const pythonScript = `
-import json
-from validador_smart_contracts import BovineChainContract
-
-contract = BovineChainContract(admin_address="0xAdmin")
-print(json.dumps(contract.ledger))
-`;
-      const { stdout } = await execPromise(`python3 -c '${pythonScript}'`);
-      res.json(JSON.parse(stdout));
+      const ledgerPath = path.join(__dirname, 'ledger.json');
+      if (!fs.existsSync(ledgerPath)) {
+        return res.json({});
+      }
+      const data = fs.readFileSync(ledgerPath, 'utf8');
+      res.json(JSON.parse(data));
     } catch (error) {
-      res.status(500).json({ error: String(error) });
+      console.error("Ledger Fetch Error:", error);
+      res.status(500).json({ error: "Erro ao ler o Ledger." });
     }
   });
 
@@ -157,6 +202,122 @@ print(json.dumps(contract.ledger))
   app.delete("/api/logs", (req, res) => {
     fs.writeFileSync(LOGS_FILE, JSON.stringify([], null, 2));
     res.json({ success: true });
+  });
+
+  // --- Traffic Simulator Logic ---
+  let simulatorInterval: NodeJS.Timeout | null = null;
+  const simulatedVets = [
+    "0xVET_MATO_GROSSO_8821",
+    "0xLAB_GENETICA_SUL_4432",
+    "0xVET_MINAS_GERAIS_1109",
+    "0xLAB_BIO_ESTE_7761"
+  ];
+
+  app.post("/api/simulator/toggle", (req, res) => {
+    const { enabled } = req.body;
+    
+    if (enabled) {
+      if (!simulatorInterval) {
+        console.log("Iniciando Simulador de Tráfego...");
+        simulatorInterval = setInterval(async () => {
+          const typeRand = Math.random();
+          let sender = simulatedVets[Math.floor(Math.random() * simulatedVets.length)];
+          let dna = `AUTO_${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+
+          // 15% chance of authority attack, 15% chance of duplicity
+          const isAuthorityAttack = typeRand > 0.85;
+          const isDuplicityAttack = typeRand > 0.70 && typeRand <= 0.85;
+
+          if (isAuthorityAttack) {
+            sender = "0xHacker";
+          } else if (isDuplicityAttack) {
+            dna = "ATCG"; 
+          }
+
+          try {
+            const dnaHash = ethers.keccak256(ethers.toUtf8Bytes(dna));
+            const isHacker = sender === "0xHacker";
+            
+            const ledgerPath = path.join(process.cwd(), 'ledger.json');
+            const logsPath = path.join(process.cwd(), 'anomalies.json');
+
+            // Load data safely
+            let ledgerData = {};
+            if (fs.existsSync(ledgerPath)) {
+              const content = fs.readFileSync(ledgerPath, 'utf8');
+              ledgerData = content ? JSON.parse(content) : {};
+            }
+            
+            const isDuplicated = !!ledgerData[dnaHash];
+            const isValid = !isHacker && !isDuplicated;
+
+            if (isValid) {
+              ledgerData[dnaHash] = {
+                owner: sender,
+                dna: dna,
+                timestamp: Date.now() / 1000,
+                status: "VALIDADO_AUTO"
+              };
+              fs.writeFileSync(ledgerPath, JSON.stringify(ledgerData, null, 4));
+              
+              const logEntry = {
+                id: Math.random().toString(36).substring(2, 11),
+                type: "success",
+                message: "TOKENIZADO (SIMULADOR)",
+                time: new Date().toLocaleTimeString(),
+                hash: dnaHash.slice(0, 10) + "...",
+                isPreFlight: false,
+                details: `Origem: ${sender} | DNA: ${dna} | Status: OK`
+              };
+              
+              let currentLogs = [];
+              if (fs.existsSync(logsPath)) {
+                const content = fs.readFileSync(logsPath, 'utf8');
+                currentLogs = content ? JSON.parse(content) : [];
+              }
+              currentLogs.unshift(logEntry);
+              fs.writeFileSync(logsPath, JSON.stringify(currentLogs.slice(0, 50), null, 4));
+            } else {
+              const logEntry = {
+                id: Math.random().toString(36).substring(2, 11),
+                type: "error",
+                message: isHacker ? "ANOMALIA: Falha de Autoridade" : "ANOMALIA: Duplicidade Bloqueada",
+                time: new Date().toLocaleTimeString(),
+                hash: dnaHash.slice(0, 10) + "...",
+                isPreFlight: false,
+                details: `Origem: ${sender} | DNA: ${dna} | Causa: ${isHacker ? 'Minter não autorizado' : 'Ativo já registrado'}`
+              };
+              
+              let currentLogs = [];
+              if (fs.existsSync(logsPath)) {
+                const content = fs.readFileSync(logsPath, 'utf8');
+                currentLogs = content ? JSON.parse(content) : [];
+              }
+              currentLogs.unshift(logEntry);
+              fs.writeFileSync(logsPath, JSON.stringify(currentLogs.slice(0, 50), null, 4));
+            }
+          } catch (e) {
+            console.error("Simulator Loop Error:", e);
+          }
+        }, 5000);
+        res.json({ status: "Simulator started" });
+      } else {
+        res.json({ status: "Simulator already running" });
+      }
+    } else {
+      if (simulatorInterval) {
+        console.log("Parando Simulador de Tráfego...");
+        clearInterval(simulatorInterval);
+        simulatorInterval = null;
+        res.json({ status: "Simulator stopped" });
+      } else {
+        res.json({ status: "Simulator already stopped" });
+      }
+    }
+  });
+
+  app.get("/api/simulator/status", (req, res) => {
+    res.json({ enabled: simulatorInterval !== null });
   });
 
   // Vite middleware for development

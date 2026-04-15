@@ -120,20 +120,23 @@ export function AnomalyProvider({ children }: { children: ReactNode }) {
     setWalletAddress(null);
   };
 
-  // Fetch logs on mount
+  // Fetch logs periodically to support simulator
   useEffect(() => {
     const fetchLogs = async () => {
       try {
         const response = await fetch('/api/logs');
+        if (!response.ok) return; // Silent fail during server restart
         const data = await response.json();
         setLogs(data);
       } catch (error) {
-        console.error('Failed to fetch logs:', error);
+        // Ignore fetch errors (likely server restarting)
       } finally {
         setIsLoading(false);
       }
     };
     fetchLogs();
+    const interval = setInterval(fetchLogs, 5000); // Poll every 5s
+    return () => clearInterval(interval);
   }, []);
 
   const addLog = useCallback(async (newLog: Omit<TransactionLog, 'id' | 'time'>) => {
