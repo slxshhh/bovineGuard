@@ -17,6 +17,16 @@ async function startServer() {
 
   app.use(express.json());
 
+  // Request logger for debugging
+  app.use((req, res, next) => {
+    console.log(`${new Date().toISOString()} - ${req.method} ${req.url}`);
+    next();
+  });
+
+  app.get("/api/health", (req, res) => {
+    res.json({ status: "ok", time: new Date().toISOString() });
+  });
+
   // Alchemy Integration
   // Usando a chave fornecida diretamente para garantir a conexão no TCC
   const ALCHEMY_URL = "https://polygon-amoy.g.alchemy.com/v2/jlklDTHCD4G69JaEZ6XB1";
@@ -32,8 +42,18 @@ async function startServer() {
     console.error("Erro ao inicializar provedor Alchemy:", e);
   }
 
+  // Database paths normalized to process.cwd() for container portability
+  const LEDGER_FILE = path.join(process.cwd(), "ledger.json");
+  const LOGS_FILE = path.join(process.cwd(), "anomalies.json");
+
+  // Initialize files if they don't exist
+  if (!fs.existsSync(LEDGER_FILE)) fs.writeFileSync(LEDGER_FILE, JSON.stringify({}, null, 4));
+  if (!fs.existsSync(LOGS_FILE)) fs.writeFileSync(LOGS_FILE, JSON.stringify([], null, 4));
+
   app.get("/api/blockchain/status", async (req, res) => {
+    console.log(`[Status API] Request received from ${req.ip}`);
     if (!provider) {
+      console.warn("[Status API] Provider not initialized");
       return res.status(500).json({ status: "disconnected", error: "Provedor não inicializado" });
     }
     
@@ -43,13 +63,13 @@ async function startServer() {
       const latency = Date.now() - start;
       
       const network = await provider.getNetwork();
+      console.log(`[Status API] Connected: Block ${blockNumber}, Latency ${latency}ms`);
       
       // Contagem de embriões (Baseado no Ledger local + Simulação de Contrato)
       let totalEmbryos = 0;
       try {
-        const ledgerPath = path.join(process.cwd(), 'ledger.json');
-        if (fs.existsSync(ledgerPath)) {
-          const content = fs.readFileSync(ledgerPath, 'utf8');
+        if (fs.existsSync(LEDGER_FILE)) {
+          const content = fs.readFileSync(LEDGER_FILE, 'utf8');
           const ledgerData = content ? JSON.parse(content) : {};
           totalEmbryos = Object.keys(ledgerData).length;
         }
@@ -68,6 +88,7 @@ async function startServer() {
         nodeStatus: "Ativo (Alchemy Node)"
       });
     } catch (error) {
+      console.error("[Status API] Error communicating with RPC:", error);
       res.status(500).json({ status: "disconnected", error: "Falha ao comunicar com o nó RPC. Verifique sua chave do Alchemy." });
     }
   });
@@ -88,9 +109,10 @@ async function startServer() {
       // Check real duplicity in ledger
       let isDuplicated = false;
       try {
-        const ledgerPath = path.join(__dirname, 'ledger.json');
-        const ledgerData = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
-        isDuplicated = !!ledgerData[dnaHash];
+        if (fs.existsSync(LEDGER_FILE)) {
+          const ledgerData = JSON.parse(fs.readFileSync(LEDGER_FILE, 'utf8'));
+          isDuplicated = !!ledgerData[dnaHash];
+        }
       } catch (e) {
         isDuplicated = false;
       }
@@ -134,8 +156,7 @@ async function startServer() {
 
       // Persistência no Ledger local para contabilização
       try {
-        const ledgerPath = path.join(__dirname, 'ledger.json');
-        const ledgerData = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+        const ledgerData = JSON.parse(fs.readFileSync(LEDGER_FILE, 'utf8'));
         
         ledgerData[dnaHash] = {
           owner: sender,
@@ -144,7 +165,7 @@ async function startServer() {
           status: "VALIDADO"
         };
         
-        fs.writeFileSync(ledgerPath, JSON.stringify(ledgerData, null, 4));
+        fs.writeFileSync(LEDGER_FILE, JSON.stringify(ledgerData, null, 4));
       } catch (e) {
         console.error("Erro ao atualizar Ledger:", e);
       }
@@ -154,7 +175,7 @@ async function startServer() {
         hash: dnaHash,
         metadata: metadata,
         message: "Tokenizado com sucesso na rede Polygon Amoy",
-        opensea_url: `https://testnets.opensea.io/assets/amoy/SEU_CONTRATO_AQUI/${ethers.toBigInt(dnaHash).toString()}`
+        opensea_url: `https://testnets.opensea.io/assets/amoy/0xE8Ad09a5120d1968E027cEE70F029876A9035920/${ethers.toBigInt(dnaHash).toString()}`
       });
     } catch (error) {
       console.error("Mint Error:", error);
@@ -164,11 +185,10 @@ async function startServer() {
 
   app.get("/api/ledger", async (req, res) => {
     try {
-      const ledgerPath = path.join(__dirname, 'ledger.json');
-      if (!fs.existsSync(ledgerPath)) {
+      if (!fs.existsSync(LEDGER_FILE)) {
         return res.json({});
       }
-      const data = fs.readFileSync(ledgerPath, 'utf8');
+      const data = fs.readFileSync(LEDGER_FILE, 'utf8');
       res.json(JSON.parse(data));
     } catch (error) {
       console.error("Ledger Fetch Error:", error);
@@ -177,7 +197,6 @@ async function startServer() {
   });
 
   // Logs Persistence
-  const LOGS_FILE = path.join(process.cwd(), "anomalies.json");
 
   app.get("/api/logs", (req, res) => {
     if (!fs.existsSync(LOGS_FILE)) {
@@ -238,13 +257,10 @@ async function startServer() {
             const dnaHash = ethers.keccak256(ethers.toUtf8Bytes(dna));
             const isHacker = sender === "0xHacker";
             
-            const ledgerPath = path.join(process.cwd(), 'ledger.json');
-            const logsPath = path.join(process.cwd(), 'anomalies.json');
-
             // Load data safely
             let ledgerData = {};
-            if (fs.existsSync(ledgerPath)) {
-              const content = fs.readFileSync(ledgerPath, 'utf8');
+            if (fs.existsSync(LEDGER_FILE)) {
+              const content = fs.readFileSync(LEDGER_FILE, 'utf8');
               ledgerData = content ? JSON.parse(content) : {};
             }
             
@@ -258,7 +274,7 @@ async function startServer() {
                 timestamp: Date.now() / 1000,
                 status: "VALIDADO_AUTO"
               };
-              fs.writeFileSync(ledgerPath, JSON.stringify(ledgerData, null, 4));
+              fs.writeFileSync(LEDGER_FILE, JSON.stringify(ledgerData, null, 4));
               
               const logEntry = {
                 id: Math.random().toString(36).substring(2, 11),
@@ -271,12 +287,12 @@ async function startServer() {
               };
               
               let currentLogs = [];
-              if (fs.existsSync(logsPath)) {
-                const content = fs.readFileSync(logsPath, 'utf8');
+              if (fs.existsSync(LOGS_FILE)) {
+                const content = fs.readFileSync(LOGS_FILE, 'utf8');
                 currentLogs = content ? JSON.parse(content) : [];
               }
               currentLogs.unshift(logEntry);
-              fs.writeFileSync(logsPath, JSON.stringify(currentLogs.slice(0, 50), null, 4));
+              fs.writeFileSync(LOGS_FILE, JSON.stringify(currentLogs.slice(0, 50), null, 4));
             } else {
               const logEntry = {
                 id: Math.random().toString(36).substring(2, 11),
@@ -289,12 +305,12 @@ async function startServer() {
               };
               
               let currentLogs = [];
-              if (fs.existsSync(logsPath)) {
-                const content = fs.readFileSync(logsPath, 'utf8');
+              if (fs.existsSync(LOGS_FILE)) {
+                const content = fs.readFileSync(LOGS_FILE, 'utf8');
                 currentLogs = content ? JSON.parse(content) : [];
               }
               currentLogs.unshift(logEntry);
-              fs.writeFileSync(logsPath, JSON.stringify(currentLogs.slice(0, 50), null, 4));
+              fs.writeFileSync(LOGS_FILE, JSON.stringify(currentLogs.slice(0, 50), null, 4));
             }
           } catch (e) {
             console.error("Simulator Loop Error:", e);
@@ -340,4 +356,7 @@ async function startServer() {
   });
 }
 
-startServer();
+startServer().catch(err => {
+  console.error("FATAL: Failed to start server:", err);
+  process.exit(1);
+});

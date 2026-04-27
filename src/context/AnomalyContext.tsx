@@ -22,8 +22,10 @@ interface AnomalyContextType {
   setCurrentView: (view: ViewType) => void;
   isLoading: boolean;
   walletAddress: string | null;
+  chainId: number | null;
   connectWallet: () => Promise<void>;
   disconnectWallet: () => void;
+  switchNetwork: () => Promise<void>;
 }
 
 const AnomalyContext = createContext<AnomalyContextType | undefined>(undefined);
@@ -39,6 +41,23 @@ export function AnomalyProvider({ children }: { children: ReactNode }) {
   const [currentView, setCurrentView] = useState<ViewType>('dashboard');
   const [isLoading, setIsLoading] = useState(true);
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
+  const [chainId, setChainId] = useState<number | null>(null);
+
+  const AMOY_CHAIN_ID = 80002;
+  
+  const updateChainId = (chainIdHex: string) => {
+    const id = parseInt(chainIdHex, 16);
+    console.log(`[Network] Chain ID updated: ${id} (hex: ${chainIdHex})`);
+    setChainId(id);
+  };
+
+  const AMOY_PARAMS = {
+    chainId: '0x13882',
+    chainName: 'Polygon Amoy Testnet',
+    nativeCurrency: { name: 'POL', symbol: 'POL', decimals: 18 },
+    rpcUrls: ['https://rpc-amoy.polygon.technology'],
+    blockExplorerUrls: ['https://amoy.polygonscan.com'],
+  };
 
   // Check if wallet is already connected
   useEffect(() => {
@@ -47,15 +66,63 @@ export function AnomalyProvider({ children }: { children: ReactNode }) {
         try {
           const accounts = await window.ethereum.request({ method: 'eth_accounts' });
           if (accounts.length > 0) {
-            setWalletAddress(accounts[0]);
+            setWalletAddress(accounts[0].toLowerCase());
           }
+          
+          const chainIdHex = await window.ethereum.request({ method: 'eth_chainId' });
+          if (chainIdHex) updateChainId(chainIdHex);
         } catch (error) {
           console.error('Error checking wallet connection:', error);
         }
       }
     };
     checkConnection();
+
+    // Listen for changes
+    if (window.ethereum) {
+      const handleAccountsChanged = (accounts: string[]) => {
+        if (accounts.length > 0) {
+          setWalletAddress(accounts[0].toLowerCase());
+        } else {
+          setWalletAddress(null);
+        }
+      };
+
+      const handleChainChanged = (chainIdHex: string) => {
+        updateChainId(chainIdHex);
+      };
+
+      window.ethereum.on('accountsChanged', handleAccountsChanged);
+      window.ethereum.on('chainChanged', handleChainChanged);
+      
+      return () => {
+        window.ethereum.removeListener('accountsChanged', handleAccountsChanged);
+        window.ethereum.removeListener('chainChanged', handleChainChanged);
+      };
+    }
   }, []);
+
+  const switchNetwork = async () => {
+    if (!window.ethereum) return;
+    try {
+      await window.ethereum.request({
+        method: 'wallet_switchEthereumChain',
+        params: [{ chainId: AMOY_PARAMS.chainId }],
+      });
+    } catch (switchError: any) {
+      if (switchError.code === 4902) {
+        try {
+          await window.ethereum.request({
+            method: 'wallet_addEthereumChain',
+            params: [AMOY_PARAMS],
+          });
+        } catch (addError) {
+          console.error('Error adding network:', addError);
+        }
+      }
+      console.error('Error switching network:', switchError);
+    }
+  };
 
   const connectWallet = async () => {
     if (window.ethereum) {
@@ -64,7 +131,14 @@ export function AnomalyProvider({ children }: { children: ReactNode }) {
         
         // Request accounts
         const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
-        setWalletAddress(accounts[0]);
+        setWalletAddress(accounts[0].toLowerCase());
+        
+        // Verifica rede após conectar
+        const chainIdHex = await window.ethereum.request({ method: 'eth_chainId' });
+        const currentId = parseInt(chainIdHex, 16);
+        if (currentId !== AMOY_CHAIN_ID) {
+          await switchNetwork();
+        }
         
         addLog({
           type: 'success',
@@ -179,8 +253,10 @@ export function AnomalyProvider({ children }: { children: ReactNode }) {
       setCurrentView, 
       isLoading,
       walletAddress,
+      chainId,
       connectWallet,
-      disconnectWallet
+      disconnectWallet,
+      switchNetwork
     }}>
       {children}
     </AnomalyContext.Provider>

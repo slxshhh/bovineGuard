@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { useAnomalies, ViewType } from "@/context/AnomalyContext";
+import { WalletManager } from "@/components/WalletManager";
 
 interface SidebarProps {
   className?: string;
@@ -146,25 +147,7 @@ export function Header() {
       </div>
 
       <div className="flex items-center gap-4">
-        {walletAddress ? (
-          <div className="flex items-center gap-4 group cursor-pointer" onClick={disconnectWallet}>
-            <div className="flex flex-col items-end mr-2">
-              <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold">Carteira Conectada</span>
-              <span className="text-xs font-mono">{walletAddress.slice(0, 6)}...{walletAddress.slice(-4)}</span>
-            </div>
-            <div className="p-2 bg-primary/10 rounded-full border border-primary/20 group-hover:bg-primary/20 transition-colors">
-              <Wallet className="w-5 h-5 text-primary" />
-            </div>
-          </div>
-        ) : (
-          <button 
-            onClick={connectWallet}
-            className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-bold hover:opacity-90 transition-opacity shadow-[0_0_15px_rgba(0,255,157,0.2)]"
-          >
-            <Wallet className="w-4 h-4" />
-            Conectar MetaMask
-          </button>
-        )}
+        <WalletManager />
       </div>
     </header>
   );
