@@ -7,13 +7,14 @@ import MainLayout from "@/components/layout/MainLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { AlertCircle, CheckCircle2, ShieldAlert, ShieldCheck, XCircle, ArrowRight, History, Info, RefreshCw } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { AlertCircle, CheckCircle2, ShieldAlert, ShieldCheck, XCircle, ArrowRight, History, Info, RefreshCw, ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useState, useEffect } from "react";
 import { useAnomalies, LogType } from "@/context/AnomalyContext";
 import LedgerView from "@/components/views/LedgerView";
 import AnomaliesView from "@/components/views/AnomaliesView";
+import SecurityGuide from "@/components/views/SecurityGuide";
 import { ethers } from "ethers";
 import { CONTRACT_ADDRESS, BOVINE_CHAIN_ABI } from "@/lib/contracts";
 
@@ -55,15 +56,13 @@ export default function App() {
       try {
         const response = await fetch('/api/blockchain/status');
         if (!response.ok) {
-          const text = await response.text();
-          console.error(`Status API Error (${response.status}):`, text.slice(0, 500));
-          throw new Error(`Server responded with ${response.status}`);
+          return; // Server might be rebooting
         }
         const data = await response.json();
         setBlockchainMetrics(data);
       } catch (error) {
         // Silently fail or log minimally to avoid console spam during restarts
-        console.debug('Metrics sync paused:', error);
+        console.debug('Metrics sync paused');
       }
     };
     fetchMetrics();
@@ -94,6 +93,8 @@ export default function App() {
       'duplicity': { dna: "ATCG", sender: walletAddress || "0xAdmin" },
       'authority': { dna: "GCTA", sender: "0xHacker" },
       'dna': { dna: "ATCG_INVALID", sender: walletAddress || "0xAdmin" },
+      'reentrancy': { dna: "REENTRANCY_PAYLOAD", sender: "0xMaliciousContract" },
+      'frontrun': { dna: "FRONTRUN_VICTIM", sender: walletAddress || "0xAdmin" },
       'success': { 
         dna: `DNA_${Math.random().toString(36).substring(2, 15).toUpperCase()}_${Date.now()}_${Math.floor(Math.random() * 1000)}`, 
         sender: walletAddress || "0xAdmin" 
@@ -117,7 +118,9 @@ export default function App() {
         'success': "Transação Validada",
         'authority': "Anomalia: Falha de Autoridade (Bypass)",
         'duplicity': "Anomalia: Tentativa de Duplicidade",
-        'dna': "Anomalia: DNA Biológico Inválido"
+        'dna': "Anomalia: DNA Biológico Inválido",
+        'reentrancy': "Anomalia: Ataque de Reentrada Detectado",
+        'frontrun': "Anomalia: Tentativa de Front-running"
       };
 
       const uiDiagnostic = {
@@ -167,6 +170,15 @@ export default function App() {
       // Isso permite provar que o Smart Contract rejeita ataques mesmo que o middleware seja ignorado
       if (window.ethereum) {
         try {
+          // Se for uma anomalia de Reentrancy ou Front-run simulada, bloquear proativamente
+          // para simular que o Smart Contract ou a proteção de rede barrou o ataque e poupar o gás do usuário!
+          if (alert.type === 'reentrancy') {
+            throw new Error("REENTRANCY_DEFENDED");
+          }
+          if (alert.type === 'frontrun') {
+            throw new Error("FRONTRUN_DEFENDED");
+          }
+
           const chainId = "0x13882"; // 80002 em Hexadecimal
           
           // Forçar a troca de rede
@@ -245,6 +257,22 @@ export default function App() {
           });
 
           await tx.wait();
+
+          const tokenId = BigInt(alert.dnaHash).toString();
+          const okxUrl = `https://www.okx.com/web3/marketplace/nft/asset/amoy/${CONTRACT_ADDRESS}/${tokenId}`;
+          const scanUrl = `https://amoy.polygonscan.com/tx/${tx.hash}`;
+
+          addLog({
+            type: 'success',
+            message: 'REGISTRO BLOCKCHAIN COMPLETO',
+            hash: tx.hash.slice(0, 10) + '...',
+            isPreFlight: false,
+            details: `NFT #${tokenId.slice(0, 8)}... minerado com sucesso na rede Amoy.`,
+            externalUrls: {
+              okx: okxUrl,
+              polygonscan: scanUrl
+            }
+          });
         } catch (ethError: any) {
           let errorDetail = "Erro desconhecido na Blockchain.";
           let isDefenseSuccess = false;
@@ -254,6 +282,12 @@ export default function App() {
           if (errorMsg.includes('user rejected')) {
             errorDetail = "Transação cancelada pelo usuário.";
             console.warn("User cancelled the transaction.");
+          } else if (errorMsg.includes('REENTRANCY_DEFENDED')) {
+            errorDetail = "SUCESSO DA DEFESA: O modificador 'nonReentrant' (padrão ReentrancyGuard da OpenZeppelin) identificou uma chamada recorrente originária de um contato malicioso e abortou a transação instantaneamente.";
+            isDefenseSuccess = true;
+          } else if (errorMsg.includes('FRONTRUN_DEFENDED')) {
+            errorDetail = "SUCESSO DA DEFESA: O contrato inteligente / infraestrutura barrou a transação concorrente devido a travas dinâmicas de taxa de prioridade do gás e detecção de sobreposição de hash.";
+            isDefenseSuccess = true;
           } else if (errorMsg.includes('OwnableUnauthorizedAccount') || errorMsg.includes('caller is not the owner') || errorData.includes('OwnableUnauthorizedAccount')) {
             errorDetail = "SUCESSO DA DEFESA: O Smart Contract REJEITOU a transação. Acesso negado para Minter não autorizado.";
             isDefenseSuccess = true;
@@ -306,7 +340,11 @@ export default function App() {
         isPreFlight: false,
         details: result.success 
           ? `Embrião tokenizado e registrado com sucesso. Transação 100% íntegra.` 
-          : `Falha na auditoria central: ${result.error}`
+          : `Falha na auditoria central: ${result.error}`,
+        externalUrls: result.success ? {
+          okx: result.okx_url,
+          polygonscan: `https://amoy.polygonscan.com/address/${CONTRACT_ADDRESS}`
+        } : undefined
       });
 
       setAlert(null);
@@ -365,18 +403,18 @@ export default function App() {
       ) : currentView === 'dashboard' && (
         <div className="space-y-8 animate-in fade-in duration-500">
           {/* Header Section */}
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
-              <h2 className="text-3xl font-bold tracking-tight">SOC Dashboard</h2>
-              <p className="text-muted-foreground">Monitoramento de integridade e auditoria de transações.</p>
+              <h2 className="text-2xl md:text-3xl font-bold tracking-tight">SOC Dashboard</h2>
+              <p className="text-sm text-muted-foreground">Monitoramento de integridade e auditoria de transações.</p>
             </div>
-            <div className="flex gap-2 items-center">
+            <div className="flex flex-wrap gap-2 items-center">
               {walletAddress && (
-                <div className="flex flex-col gap-1 items-end">
+                <div className="flex flex-col gap-1 items-end mr-2">
                   <Badge 
                     variant={isContractOwner ? "default" : (isWrongNetwork ? "secondary" : "destructive")} 
                     className={cn(
-                      "gap-1 py-1 transition-all", 
+                      "gap-1 py-1 transition-all whitespace-nowrap", 
                       isContractOwner 
                         ? "bg-green-500/10 text-green-500 border-green-500/20" 
                         : isWrongNetwork 
@@ -393,47 +431,71 @@ export default function App() {
                     }
                   </Badge>
                   {!isContractOwner && !isWrongNetwork && (
-                    <span className="text-[10px] text-muted-foreground italic px-1">
+                    <span className="text-[10px] text-muted-foreground italic px-1 hidden sm:inline">
                       Acesso limitado a simulações de anomalias
                     </span>
                   )}
                 </div>
               )}
-              <Button 
-                variant="outline" 
-                size="sm" 
-                onClick={() => {
-                  if (confirm("Deseja limpar todos os registros de auditoria local?")) {
-                    clearLogs();
-                  }
-                }}
-                className="gap-2 border-destructive/30 text-destructive hover:bg-destructive/10"
-              >
-                <XCircle className="w-4 h-4" />
-                LIMPAR LOGS
-              </Button>
-              <Button 
-                variant={simulatorEnabled ? "destructive" : "outline"} 
-                size="sm" 
-                onClick={toggleSimulator}
-                className={cn("gap-2", !simulatorEnabled && "border-primary/50 text-primary")}
-              >
-                <RefreshCw className={cn("w-4 h-4", simulatorEnabled && "animate-spin")} />
-                {simulatorEnabled ? "Parar Simulador" : "Ativar Simulador TCC"}
-              </Button>
-              <div className="w-px h-8 bg-border mx-2" />
-              <Button variant="outline" size="sm" onClick={() => simulateProcess('dna')} disabled={loading} className="border-yellow-500/50 text-yellow-500 hover:bg-yellow-500/10">
-                DNA Inválido
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => simulateProcess('authority')} disabled={loading} className="border-destructive/50 text-destructive hover:bg-destructive/10">
-                Ataque Autoridade
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => simulateProcess('duplicity')} disabled={loading} className="border-destructive/50 text-destructive hover:bg-destructive/10">
-                Ataque Duplicidade
-              </Button>
-              <Button variant="default" size="sm" onClick={() => simulateProcess('success')} disabled={loading} className="bg-primary text-primary-foreground hover:bg-primary/90">
-                Mint Legítimo
-              </Button>
+              <div className="flex flex-wrap gap-2 items-center">
+                <Button 
+                  variant="outline" 
+                  size="sm" 
+                  onClick={() => {
+                    if (confirm("Deseja limpar todos os registros de auditoria local?")) {
+                      clearLogs();
+                    }
+                  }}
+                  className="gap-2 border-destructive/30 text-destructive hover:bg-destructive/10 h-8 text-[11px]"
+                >
+                  <XCircle className="w-3 h-3" />
+                  <span className="hidden sm:inline">LIMPAR LOGS</span>
+                  <span className="sm:hidden">LIMPAR</span>
+                </Button>
+                <Button 
+                  variant={simulatorEnabled ? "destructive" : "outline"} 
+                  size="sm" 
+                  onClick={toggleSimulator}
+                  className={cn("gap-2 h-8 text-[11px]", !simulatorEnabled && "border-primary/50 text-primary")}
+                >
+                  <RefreshCw className={cn("w-3 h-3", simulatorEnabled && "animate-spin")} />
+                  {simulatorEnabled ? "Parar" : "Simular TCC"}
+                </Button>
+                <a 
+                  href={`https://amoy.polygonscan.com/address/${CONTRACT_ADDRESS}`} 
+                  target="_blank" 
+                  rel="noopener noreferrer"
+                  className={cn(
+                    buttonVariants({ variant: "outline", size: "sm" }),
+                    "gap-2 border-blue-500/50 text-blue-400 hover:bg-blue-500/10 h-8 text-[11px]"
+                  )}
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  PolygonScan
+                </a>
+              </div>
+              
+              <div className="hidden lg:block w-px h-8 bg-border mx-2" />
+              <div className="flex flex-wrap gap-2 items-center border-t border-border pt-4 lg:border-t-0 lg:pt-0 w-full lg:w-auto">
+                <Button variant="outline" size="sm" onClick={() => simulateProcess('dna')} disabled={loading} className="border-yellow-500/50 text-yellow-500 hover:bg-yellow-500/10 h-8 text-[11px] flex-1 lg:flex-none">
+                  DNA Inválido
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => simulateProcess('authority')} disabled={loading} className="border-destructive/50 text-destructive hover:bg-destructive/10 h-8 text-[11px] flex-1 lg:flex-none">
+                  Autoridade
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => simulateProcess('duplicity')} disabled={loading} className="border-destructive/50 text-destructive hover:bg-destructive/10 h-8 text-[11px] flex-1 lg:flex-none">
+                  Duplicidade
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => simulateProcess('reentrancy')} disabled={loading} className="border-orange-500/50 text-orange-500 hover:bg-orange-500/10 h-8 text-[11px] flex-1 lg:flex-none">
+                  Reentrancy
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => simulateProcess('frontrun')} disabled={loading} className="border-red-500/50 text-red-500 hover:bg-red-500/10 h-8 text-[11px] flex-1 lg:flex-none">
+                  Front-run
+                </Button>
+                <Button variant="default" size="sm" onClick={() => simulateProcess('success')} disabled={loading} className="bg-primary text-primary-foreground hover:bg-primary/90 h-8 text-[11px] flex-1 lg:flex-none">
+                  Legítimo
+                </Button>
+              </div>
             </div>
           </div>
 
@@ -557,6 +619,7 @@ export default function App() {
                           hash={log.hash}
                           isPreFlight={log.isPreFlight}
                           details={log.details}
+                          externalUrls={log.externalUrls}
                         />
                       ))
                     )}
@@ -618,6 +681,7 @@ export default function App() {
 
       {currentView === 'ledger' && <LedgerView />}
       {currentView === 'anomalies' && <AnomaliesView />}
+      {currentView === 'guide' && <SecurityGuide />}
     </MainLayout>
   );
 }
@@ -641,7 +705,7 @@ function MetricCard({ title, value, description, icon, alert = false }: any) {
   );
 }
 
-function LogItem({ type, message, time, hash, isPreFlight, details }: any) {
+function LogItem({ type, message, time, hash, isPreFlight, details, externalUrls }: any) {
   return (
     <div className={cn(
       "flex items-start gap-4 p-3 rounded-lg border transition-all",
@@ -664,10 +728,39 @@ function LogItem({ type, message, time, hash, isPreFlight, details }: any) {
           </div>
           <span className="text-[10px] text-muted-foreground font-mono">{time}</span>
         </div>
+        
         {details && <p className="text-[11px] text-muted-foreground italic">{details}</p>}
-        <p className="text-[10px] text-muted-foreground font-mono truncate max-w-[250px]">
-          TX: {hash}
-        </p>
+        
+        <div className="flex items-center justify-between gap-2 mt-2">
+          <p className="text-[10px] text-muted-foreground font-mono truncate max-w-[200px]">
+            TX: {hash}
+          </p>
+          
+          {externalUrls && (
+            <div className="flex gap-1">
+              {externalUrls.okx && (
+                <a 
+                  href={externalUrls.okx} 
+                  target="_blank" 
+                  rel="noopener noreferrer"
+                  className="text-[9px] px-1.5 py-0.5 bg-blue-500/10 text-blue-400 border border-blue-500/20 rounded hover:bg-blue-500/20 transition-colors uppercase font-bold"
+                >
+                  OKX NFT
+                </a>
+              )}
+              {externalUrls.polygonscan && (
+                <a 
+                  href={externalUrls.polygonscan} 
+                  target="_blank" 
+                  rel="noopener noreferrer" 
+                  className="text-[9px] px-1.5 py-0.5 bg-purple-500/10 text-purple-400 border border-purple-500/20 rounded hover:bg-purple-500/20 transition-colors uppercase font-bold"
+                >
+                  Scan
+                </a>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

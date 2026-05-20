@@ -10,9 +10,13 @@ export interface TransactionLog {
   hash: string;
   details?: string;
   isPreFlight: boolean;
+  externalUrls?: {
+    okx?: string;
+    polygonscan?: string;
+  };
 }
 
-export type ViewType = 'dashboard' | 'ledger' | 'anomalies';
+export type ViewType = 'dashboard' | 'ledger' | 'anomalies' | 'guide';
 
 interface AnomalyContextType {
   logs: TransactionLog[];
@@ -23,9 +27,13 @@ interface AnomalyContextType {
   isLoading: boolean;
   walletAddress: string | null;
   chainId: number | null;
-  connectWallet: () => Promise<void>;
+  connectWallet: (preferredProvider?: 'metamask' | 'okx') => Promise<void>;
   disconnectWallet: () => void;
   switchNetwork: () => Promise<void>;
+  isWalletConnecting: boolean;
+  availableWallets: { id: string; name: string; icon: string; isDetected: boolean }[];
+  theme: 'light' | 'dark';
+  toggleTheme: () => void;
 }
 
 const AnomalyContext = createContext<AnomalyContextType | undefined>(undefined);
@@ -39,17 +47,33 @@ declare global {
 export function AnomalyProvider({ children }: { children: ReactNode }) {
   const [logs, setLogs] = useState<TransactionLog[]>([]);
   const [currentView, setCurrentView] = useState<ViewType>('dashboard');
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
   const [chainId, setChainId] = useState<number | null>(null);
+  const [isWalletConnecting, setIsWalletConnecting] = useState(false);
+  const [availableWallets, setAvailableWallets] = useState<{ id: string; name: string; icon: string; isDetected: boolean }[]>([]);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    return 'dark';
+  });
+
+  // Apply theme to document
+  useEffect(() => {
+    const root = window.document.documentElement;
+    root.classList.remove('light', 'dark');
+    root.classList.add(theme);
+    localStorage.setItem('theme', theme);
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme(prev => prev === 'light' ? 'dark' : 'light');
+  }, []);
 
   const AMOY_CHAIN_ID = 80002;
-  
-  const updateChainId = (chainIdHex: string) => {
-    const id = parseInt(chainIdHex, 16);
-    console.log(`[Network] Chain ID updated: ${id} (hex: ${chainIdHex})`);
-    setChainId(id);
-  };
 
   const AMOY_PARAMS = {
     chainId: '0x13882',
@@ -58,18 +82,72 @@ export function AnomalyProvider({ children }: { children: ReactNode }) {
     rpcUrls: ['https://rpc-amoy.polygon.technology'],
     blockExplorerUrls: ['https://amoy.polygonscan.com'],
   };
+  
+  const updateChainId = (chainIdHex: string) => {
+    const id = parseInt(chainIdHex, 16);
+    console.log(`[Network] Chain ID updated: ${id} (hex: ${chainIdHex})`);
+    setChainId(id);
+  };
+
+  const getActiveProvider = () => {
+    if (typeof window === 'undefined' || !window.ethereum) return null;
+    
+    // Se houver múltiplos, tentar encontrar um que seja MetaMask por padrão se não especificado
+    if (window.ethereum.providers?.length) {
+      return window.ethereum.providers.find((p: any) => p.isMetaMask) || window.ethereum.providers[0];
+    }
+    
+    return window.ethereum;
+  };
+
+  // Detect available wallets
+  useEffect(() => {
+    const detect = () => {
+      const wallets = [
+        { id: 'metamask', name: 'MetaMask', icon: '🦊', isDetected: false },
+        { id: 'okx', name: 'OKX Wallet', icon: '⚫', isDetected: false },
+      ];
+
+      if (typeof window !== 'undefined') {
+        const eth = (window as any).ethereum;
+        if (eth) {
+          const providers = eth.providers || [eth];
+          wallets[0].isDetected = providers.some((p: any) => p.isMetaMask);
+          wallets[1].isDetected = providers.some((p: any) => p.isOKXWallet);
+          
+          // Se detectou algum suporte a ethereum mas não identificou as extensões específicas,
+          // assume que a MetaMask ou algum provedor genérico está presente.
+          if (!wallets[0].isDetected && !wallets[1].isDetected) {
+            wallets[0].isDetected = !!eth.isMetaMask || true;
+          }
+        }
+      }
+      setAvailableWallets(wallets);
+    };
+
+    detect();
+    // Re-check a few times as extensions inject at different speeds
+    const interval = setInterval(detect, 1000);
+    const timeout = setTimeout(() => clearInterval(interval), 5000);
+    
+    return () => {
+      clearInterval(interval);
+      clearTimeout(timeout);
+    };
+  }, []);
 
   // Check if wallet is already connected
   useEffect(() => {
     const checkConnection = async () => {
-      if (window.ethereum) {
+      const provider = getActiveProvider();
+      if (provider) {
         try {
-          const accounts = await window.ethereum.request({ method: 'eth_accounts' });
+          const accounts = await provider.request({ method: 'eth_accounts' });
           if (accounts.length > 0) {
             setWalletAddress(accounts[0].toLowerCase());
           }
           
-          const chainIdHex = await window.ethereum.request({ method: 'eth_chainId' });
+          const chainIdHex = await provider.request({ method: 'eth_chainId' });
           if (chainIdHex) updateChainId(chainIdHex);
         } catch (error) {
           console.error('Error checking wallet connection:', error);
@@ -79,7 +157,8 @@ export function AnomalyProvider({ children }: { children: ReactNode }) {
     checkConnection();
 
     // Listen for changes
-    if (window.ethereum) {
+    const provider = getActiveProvider();
+    if (provider) {
       const handleAccountsChanged = (accounts: string[]) => {
         if (accounts.length > 0) {
           setWalletAddress(accounts[0].toLowerCase());
@@ -92,27 +171,28 @@ export function AnomalyProvider({ children }: { children: ReactNode }) {
         updateChainId(chainIdHex);
       };
 
-      window.ethereum.on('accountsChanged', handleAccountsChanged);
-      window.ethereum.on('chainChanged', handleChainChanged);
+      provider.on('accountsChanged', handleAccountsChanged);
+      provider.on('chainChanged', handleChainChanged);
       
       return () => {
-        window.ethereum.removeListener('accountsChanged', handleAccountsChanged);
-        window.ethereum.removeListener('chainChanged', handleChainChanged);
+        provider.removeListener('accountsChanged', handleAccountsChanged);
+        provider.removeListener('chainChanged', handleChainChanged);
       };
     }
   }, []);
 
   const switchNetwork = async () => {
-    if (!window.ethereum) return;
+    const provider = getActiveProvider();
+    if (!provider) return;
     try {
-      await window.ethereum.request({
+      await provider.request({
         method: 'wallet_switchEthereumChain',
         params: [{ chainId: AMOY_PARAMS.chainId }],
       });
     } catch (switchError: any) {
       if (switchError.code === 4902) {
         try {
-          await window.ethereum.request({
+          await provider.request({
             method: 'wallet_addEthereumChain',
             params: [AMOY_PARAMS],
           });
@@ -124,69 +204,112 @@ export function AnomalyProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const connectWallet = async () => {
-    if (window.ethereum) {
-      try {
-        const isInIframe = window.self !== window.top;
-        
-        // Request accounts
-        const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
-        setWalletAddress(accounts[0].toLowerCase());
-        
-        // Verifica rede após conectar
-        const chainIdHex = await window.ethereum.request({ method: 'eth_chainId' });
-        const currentId = parseInt(chainIdHex, 16);
-        if (currentId !== AMOY_CHAIN_ID) {
-          await switchNetwork();
-        }
-        
-        addLog({
-          type: 'success',
-          message: 'Carteira conectada com sucesso',
-          hash: 'N/A',
-          isPreFlight: true,
-          details: `Conectado ao endereço: ${accounts[0]}`
-        });
-      } catch (error: any) {
-        console.error('Error connecting wallet:', error);
-        
-        let errorMessage = 'Falha ao conectar MetaMask.';
-        let details = error.message;
-
-        if (error.code === 4001) {
-          errorMessage = 'Conexão rejeitada.';
-          details = 'O usuário cancelou a solicitação de conexão.';
-        } else if (error.code === -32002) {
-          errorMessage = 'Conexão pendente.';
-          details = 'Já existe uma solicitação da MetaMask aberta. Verifique sua extensão.';
-        } else if (window.self !== window.top) {
-          errorMessage = 'Bloqueio de Segurança (Iframe).';
-          details = 'A MetaMask bloqueia conexões dentro de janelas de visualização. Por favor, clique no ícone "Abrir em nova aba" no canto superior direito para conectar sua carteira.';
-        }
-        
-        addLog({
-          type: 'error',
-          message: errorMessage,
-          hash: 'N/A',
-          isPreFlight: true,
-          details: details
-        });
-
-        // Se for erro de iframe, avisar via alert também para ser bem visível
-        if (window.self !== window.top && error.code !== 4001) {
-          alert('⚠️ ATENÇÃO: A MetaMask não pode conectar dentro desta janela de visualização.\n\nPor favor, abra o app em uma NOVA ABA usando o ícone no canto superior direito do painel.');
-        }
-      }
-    } else {
-      const msg = 'MetaMask não detectada. Por favor, instale a extensão.';
+  const connectWallet = async (preferredProvider?: 'metamask' | 'okx') => {
+    if (isWalletConnecting) return;
+    console.log('[Wallet] connectWallet called', { preferredProvider });
+    setIsWalletConnecting(true);
+    
+    if (typeof window === 'undefined' || !window.ethereum) {
+      const msg = 'Provedor Ethereum não detectado. Por favor, instale a MetaMask ou OKX Wallet.';
       addLog({
         type: 'error',
-        message: 'MetaMask ausente',
+        message: 'Wallet não encontrada',
         hash: 'N/A',
         isPreFlight: true,
         details: msg
       });
       alert(msg);
+      return;
+    }
+
+    let provider = window.ethereum;
+
+    // Se houver múltiplos provedores, seleciona o desejado
+    if (window.ethereum.providers?.length) {
+      if (preferredProvider === 'metamask') {
+        provider = window.ethereum.providers.find((p: any) => p.isMetaMask) || window.ethereum.providers[0];
+      } else if (preferredProvider === 'okx') {
+        provider = window.ethereum.providers.find((p: any) => p.isOKXWallet) || window.ethereum.providers[0];
+      } else {
+        // Prioridade padrão: MetaMask
+        provider = window.ethereum.providers.find((p: any) => p.isMetaMask) || window.ethereum.providers[0];
+      }
+    }
+
+    if (!provider) {
+      alert('Provedor não encontrado.');
+      return;
+    }
+
+    try {
+      const isOKX = provider.isOKXWallet;
+      const isMetaMask = provider.isMetaMask;
+      
+      console.log(`[Wallet] Tentando conexão via: ${isOKX ? 'OKX' : isMetaMask ? 'MetaMask' : 'Provedor'}`);
+
+      // Aviso para Iframe
+      if (window.self !== window.top) {
+        console.warn('[Wallet] Iframe detectado. MetaMask pode falhar.');
+      }
+
+      const accounts = await provider.request({ method: 'eth_requestAccounts' });
+      
+      if (accounts && accounts.length > 0) {
+        const address = accounts[0].toLowerCase();
+        setWalletAddress(address);
+        
+        const chainIdHex = await provider.request({ method: 'eth_chainId' });
+        const currentId = parseInt(chainIdHex, 16);
+        
+        if (currentId !== AMOY_CHAIN_ID) {
+          try {
+            await provider.request({
+              method: 'wallet_switchEthereumChain',
+              params: [{ chainId: AMOY_PARAMS.chainId }],
+            });
+          } catch (switchError: any) {
+            if (switchError.code === 4902) {
+              await provider.request({
+                method: 'wallet_addEthereumChain',
+                params: [AMOY_PARAMS],
+              });
+            }
+          }
+        }
+        
+        addLog({
+          type: 'success',
+          message: `Carteira ${isOKX ? 'OKX' : 'MetaMask'} conectada`,
+          hash: 'N/A',
+          isPreFlight: true,
+          details: `Endereço: ${address}`
+        });
+      }
+    } catch (error: any) {
+      console.error('[Wallet] Connection Error:', error?.message || error?.code || 'Unknown error');
+      
+      let msg = 'Falha ao conectar. Tente novamente.';
+      if (error.code === 4001) {
+        msg = 'Conexão rejeitada pelo usuário na carteira.';
+      } else if (error.code === -32002) {
+        msg = 'Solicitação de conexão já está aberta na sua extensão de carteira.';
+      } else if (window.self !== window.top) {
+        msg = 'O navegador bloqueou a conexão por estar dentro de um frame. Clique em "Abrir em nova aba" no topo.';
+      }
+
+      if (error.code !== 4001) {
+        alert(msg);
+      }
+      
+      addLog({
+        type: 'error',
+        message: 'Erro de Conexão',
+        hash: 'N/A',
+        isPreFlight: true,
+        details: msg
+      });
+    } finally {
+      setIsWalletConnecting(false);
     }
   };
 
@@ -254,9 +377,13 @@ export function AnomalyProvider({ children }: { children: ReactNode }) {
       isLoading,
       walletAddress,
       chainId,
+      isWalletConnecting,
       connectWallet,
       disconnectWallet,
-      switchNetwork
+      switchNetwork,
+      availableWallets,
+      theme,
+      toggleTheme
     }}>
       {children}
     </AnomalyContext.Provider>

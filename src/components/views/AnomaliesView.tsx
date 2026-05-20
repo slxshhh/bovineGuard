@@ -22,23 +22,25 @@ export default function AnomaliesView() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-3xl font-bold tracking-tight">Centro de Anomalias</h2>
-          <p className="text-muted-foreground">Relatório detalhado de tentativas de fraude e falhas de integridade.</p>
+          <h2 className="text-2xl md:text-3xl font-bold tracking-tight">Centro de Anomalias</h2>
+          <p className="text-xs md:text-sm text-muted-foreground">Relatório detalhado de tentativas de fraude e falhas de integridade.</p>
         </div>
-        <Badge variant="destructive" className="gap-1.5 px-3 py-1">
-          <ShieldAlert className="w-3.5 h-3.5" />
-          {anomalies.length} Incidentes Detectados
-        </Badge>
-        <Button 
-          variant="outline" 
-          size="sm" 
-          onClick={clearLogs}
-          className="ml-4 border-destructive/50 text-destructive hover:bg-destructive/10"
-        >
-          Limpar Histórico
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 select-none">
+          <Badge variant="destructive" className="gap-1.5 px-3 py-1.5 text-xs">
+            <ShieldAlert className="w-3.5 h-3.5" />
+            {anomalies.length} Incidentes Detectados
+          </Badge>
+          <Button 
+            variant="outline" 
+            size="sm" 
+            onClick={clearLogs}
+            className="border-destructive/50 text-destructive hover:bg-destructive/10 h-8 text-xs"
+          >
+            Limpar Histórico
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">

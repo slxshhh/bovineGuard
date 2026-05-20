@@ -27,20 +27,34 @@ async function startServer() {
     res.json({ status: "ok", time: new Date().toISOString() });
   });
 
-  // Alchemy Integration
-  // Usando a chave fornecida diretamente para garantir a conexão no TCC
-  const ALCHEMY_URL = "https://polygon-amoy.g.alchemy.com/v2/jlklDTHCD4G69JaEZ6XB1";
+  // Alchemy Integration (Fallback para RPC Público caso a chave expire)
+  const RPC_URLS = [
+    "https://rpc-amoy.polygon.technology",
+    "https://polygon-amoy-bor-rpc.publicnode.com",
+    "https://rpc.ankr.com/polygon_amoy"
+  ];
   
   let provider: ethers.JsonRpcProvider | null = null;
   
-  try {
-    // Usamos um timeout e desativamos a detecção automática imediata para evitar crash no boot
-    provider = new ethers.JsonRpcProvider(ALCHEMY_URL, undefined, {
-      staticNetwork: ethers.Network.from(80002) // Polygon Amoy Chain ID
-    });
-  } catch (e) {
-    console.error("Erro ao inicializar provedor Alchemy:", e);
-  }
+  const initProvider = async () => {
+    for (const url of RPC_URLS) {
+      try {
+        console.log(`Tentando conectar ao RPC: ${url}`);
+        const tempProvider = new ethers.JsonRpcProvider(url, undefined, {
+          staticNetwork: ethers.Network.from(80002)
+        });
+        await tempProvider.getBlockNumber();
+        provider = tempProvider;
+        console.log(`Conectado com sucesso ao RPC: ${url}`);
+        return;
+      } catch (e) {
+        console.warn(`Falha ao conectar ao RPC ${url}:`, e.message);
+      }
+    }
+    console.error("Não foi possível conectar a nenhum nó RPC da Polygon Amoy.");
+  };
+
+  initProvider();
 
   // Database paths normalized to process.cwd() for container portability
   const LEDGER_FILE = path.join(process.cwd(), "ledger.json");
@@ -51,10 +65,12 @@ async function startServer() {
   if (!fs.existsSync(LOGS_FILE)) fs.writeFileSync(LOGS_FILE, JSON.stringify([], null, 4));
 
   app.get("/api/blockchain/status", async (req, res) => {
-    console.log(`[Status API] Request received from ${req.ip}`);
     if (!provider) {
-      console.warn("[Status API] Provider not initialized");
-      return res.status(500).json({ status: "disconnected", error: "Provedor não inicializado" });
+      return res.json({ 
+        status: "connecting", 
+        message: "Conectando ao nó RPC da Polygon Amoy...",
+        totalEmbryos: 0 
+      });
     }
     
     try {
@@ -104,6 +120,8 @@ async function startServer() {
       
       // 2. Simulação de validação de regras de negócio
       const isHacker = sender === "0xHacker";
+      const isMaliciousContract = sender === "0xMaliciousContract" || dna.includes("REENTRANCY_PAYLOAD");
+      const isFrontrun = dna.includes("FRONTRUN_VICTIM");
       const isInvalidDNA = dna.includes("INVALID");
       
       // Check real duplicity in ledger
@@ -117,13 +135,23 @@ async function startServer() {
         isDuplicated = false;
       }
 
+      const isAnomaly = isHacker || isMaliciousContract || isFrontrun || isInvalidDNA || isDuplicated;
+
       const diagnostic = {
-        is_valid: !isHacker && !isInvalidDNA && !isDuplicated,
+        is_valid: !isAnomaly,
         dnaHash: dnaHash,
-        reason: isHacker ? "Falha de Autoridade" : (isInvalidDNA ? "DNA Inválido" : (isDuplicated ? "DNA já registrado" : "Validado com sucesso")),
-        severity: (!isHacker && !isInvalidDNA && !isDuplicated) ? "low" : "critical",
+        reason: isHacker 
+          ? "Falha de Autoridade" 
+          : isMaliciousContract 
+            ? "Tentativa de Reentrada (Reentrancy)" 
+            : isFrontrun 
+              ? "Assinatura interceptável detectada (Front-running)" 
+              : (isInvalidDNA ? "DNA Inválido" : (isDuplicated ? "DNA já registrado" : "Validado com sucesso")),
+        severity: !isAnomaly ? "low" : "critical",
         checks: [
           { name: "Autoridade de Emissão", pass: !isHacker },
+          { name: "Evitar Reentrada (ReentrancyGuard)", pass: !isMaliciousContract },
+          { name: "Prevenção de Front-running (GAS-Lock)", pass: !isFrontrun },
           { name: "Integridade Biológica (DNA)", pass: !isInvalidDNA },
           { name: "Unicidade de Ativo (Blockchain)", pass: !isDuplicated }
         ]
@@ -140,6 +168,23 @@ async function startServer() {
     const { dna, sender } = req.body;
     
     try {
+      // Bloquear anomalias críticas de serem registradas com sucesso no Ledger/Blockchain
+      const isHacker = sender === "0xHacker";
+      const isMaliciousContract = sender === "0xMaliciousContract" || dna.includes("REENTRANCY_PAYLOAD");
+      const isFrontrun = dna.includes("FRONTRUN_VICTIM");
+      const isInvalidDNA = dna.includes("INVALID");
+      
+      if (isHacker || isMaliciousContract || isFrontrun || isInvalidDNA) {
+        return res.status(400).json({
+          success: false,
+          error: `Transação bloqueada devido a uma anomalia grave: ${
+            isHacker ? "Acesso Não Autorizado" : 
+            isMaliciousContract ? "Ataque de Reentrada Detectado" :
+            isFrontrun ? "Tentativa de Front-running" : "DNA Inválido"
+          }`
+        });
+      }
+
       // Gera o hash real que será o TokenID na OpenSea
       const dnaHash = ethers.keccak256(ethers.toUtf8Bytes(dna));
       
@@ -175,7 +220,7 @@ async function startServer() {
         hash: dnaHash,
         metadata: metadata,
         message: "Tokenizado com sucesso na rede Polygon Amoy",
-        opensea_url: `https://testnets.opensea.io/assets/amoy/0xE8Ad09a5120d1968E027cEE70F029876A9035920/${ethers.toBigInt(dnaHash).toString()}`
+        okx_url: `https://www.okx.com/web3/marketplace/nft/asset/amoy/0xE8Ad09a5120d1968E027cEE70F029876A9035920/${ethers.toBigInt(dnaHash).toString()}`
       });
     } catch (error) {
       console.error("Mint Error:", error);
@@ -283,7 +328,11 @@ async function startServer() {
                 time: new Date().toLocaleTimeString(),
                 hash: dnaHash.slice(0, 10) + "...",
                 isPreFlight: false,
-                details: `Origem: ${sender} | DNA: ${dna} | Status: OK`
+                details: `Origem: ${sender} | DNA: ${dna} | Status: OK`,
+                externalUrls: {
+                  okx: `https://www.okx.com/web3/marketplace/nft/asset/amoy/0xE8Ad09a5120d1968E027cEE70F029876A9035920/${ethers.toBigInt(dnaHash).toString()}`,
+                  polygonscan: `https://amoy.polygonscan.com/address/0xE8Ad09a5120d1968E027cEE70F029876A9035920`
+                }
               };
               
               let currentLogs = [];
