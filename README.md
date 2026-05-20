@@ -5,6 +5,9 @@
 ![Express](https://img.shields.io/badge/Express-000000?style=for-the-badge&logo=express&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)
 ![Tailwind](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)
+![Solidity](https://img.shields.io/badge/solidity-%23363636.svg?style=for-the-badge&logo=solidity&logoColor=white)
+![Ethereum](https://img.shields.io/badge/ethereum-3C3C3D?style=for-the-badge&logo=ethereum&logoColor=white)
+
 
 ## 📝 Descrição do Projeto
 O **BovineChain Guard** é uma plataforma descentralizada (DApp) e um dashboard de Central de Operações de Segurança (SOC) para auditoria e tokenização de embriões bovinos de alta linhagem. O projeto foi projetado para combater fraudes de registro, duplicidade e a falta de rastreabilidade no mercado internacional de genética bovina.
