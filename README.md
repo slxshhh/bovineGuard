@@ -18,7 +18,7 @@ Diferente de sistemas centralizados, a aplicação implementa identificadores bi
 * **Blockchain Core:** Smart Contracts baseados em padrões OpenZeppelin (Ownable, ERC-721, ReentrancyGuard)
 * **Rede:** Polygon Amoy Testnet (Camada de integridade e taxas de gás otimizadas)
 
-## 🛡️ Defesas e Resiliência (Foco SOC)
+## 🛡️ Defesas e Resiliência 
 A plataforma é equipada com um pipeline dinâmico de segurança capaz de interceptar e reprimir anomalias críticas antes de comprometer a integridade do livro-razão (ledger):
 1. **Prevenção de Duplicidade:** Engenharia inteligente que impede o 'double-spending' ou duplo registro do mesmo sequenciamento genético bovino.
 2. **Gating de Autoridade:** Bloqueio robusto contra bypass de minter e bypass de controle de acesso (Ownable).
