@@ -5,9 +5,6 @@
 ![Express](https://img.shields.io/badge/Express-000000?style=for-the-badge&logo=express&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)
 ![Tailwind](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)
-![Solidity](https://img.shields.io/badge/solidity-%23363636.svg?style=for-the-badge&logo=solidity&logoColor=white)
-![Ethereum](https://img.shields.io/badge/ethereum-3C3C3D?style=for-the-badge&logo=ethereum&logoColor=white)
-
 
 ## 📝 Descrição do Projeto
 O **BovineChain Guard** é uma plataforma descentralizada (DApp) e um dashboard de Central de Operações de Segurança (SOC) para auditoria e tokenização de embriões bovinos de alta linhagem. O projeto foi projetado para combater fraudes de registro, duplicidade e a falta de rastreabilidade no mercado internacional de genética bovina.
@@ -21,7 +18,7 @@ Diferente de sistemas centralizados, a aplicação implementa identificadores bi
 * **Blockchain Core:** Smart Contracts baseados em padrões OpenZeppelin (Ownable, ERC-721, ReentrancyGuard)
 * **Rede:** Polygon Amoy Testnet (Camada de integridade e taxas de gás otimizadas)
 
-## 🛡️ Defesas e Resiliência 
+## 🛡️ Defesas e Resiliência (Foco SOC)
 A plataforma é equipada com um pipeline dinâmico de segurança capaz de interceptar e reprimir anomalias críticas antes de comprometer a integridade do livro-razão (ledger):
 1. **Prevenção de Duplicidade:** Engenharia inteligente que impede o 'double-spending' ou duplo registro do mesmo sequenciamento genético bovino.
 2. **Gating de Autoridade:** Bloqueio robusto contra bypass de minter e bypass de controle de acesso (Ownable).
