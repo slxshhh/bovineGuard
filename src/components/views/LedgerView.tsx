@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { CONTRACT_ADDRESS } from "@/lib/contracts";
+import { safeFetchJson } from "@/lib/api";
 
 export default function LedgerView() {
   const [ledger, setLedger] = useState<any>({});
@@ -15,11 +16,10 @@ export default function LedgerView() {
   const fetchLedger = async () => {
     setLoading(true);
     try {
-      const response = await fetch("/api/ledger");
-      const data = await response.json();
-      setLedger(data);
-    } catch (error) {
-      console.error("Error fetching ledger:", error);
+      const data = await safeFetchJson<Record<string, any>>("/api/ledger");
+      if (data) {
+        setLedger(data);
+      }
     } finally {
       setLoading(false);
     }

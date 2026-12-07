@@ -1,5 +1,8 @@
 {
   "name": "BovineChain Guard",
   "description": "Monitoramento e Detecção de Anomalias em Blockchain para Tokenização de Embriões Bovinos.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

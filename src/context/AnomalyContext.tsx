@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, ReactNode, useEffect } from 'react';
+import { safeFetchJson } from '@/lib/api';
 
 export type LogType = 'success' | 'error' | 'warning';
 
@@ -435,12 +436,10 @@ export function AnomalyProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const fetchLogs = async () => {
       try {
-        const response = await fetch('/api/logs');
-        if (!response.ok) return; // Silent fail during server restart
-        const data = await response.json();
-        setLogs(data);
-      } catch (error) {
-        // Ignore fetch errors (likely server restarting)
+        const data = await safeFetchJson<TransactionLog[]>('/api/logs');
+        if (Array.isArray(data)) {
+          setLogs(data);
+        }
       } finally {
         setIsLoading(false);
       }

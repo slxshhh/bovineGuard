@@ -385,6 +385,11 @@ async function startServer() {
     res.json({ enabled: simulatorInterval !== null });
   });
 
+  // Guarantee /api/* never falls through to SPA HTML fallback
+  app.use("/api", (req, res) => {
+    res.status(404).json({ error: `API route not found: ${req.method} ${req.originalUrl}` });
+  });
+
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({

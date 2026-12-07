@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useAnomalies, ViewType } from "@/context/AnomalyContext";
 import { WalletManager } from "@/components/WalletManager";
+import { fetchBlockchainStatus } from "@/lib/api";
 
 interface SidebarProps {
   className?: string;
@@ -172,22 +173,19 @@ export function Header({ onToggleMobileSidebar }: HeaderProps) {
   const [blockchainStatus, setBlockchainStatus] = React.useState<any>(null);
 
   React.useEffect(() => {
+    let isMounted = true;
     const checkStatus = async () => {
-      try {
-        const response = await fetch('/api/blockchain/status');
-        if (!response.ok) throw new Error('Status fetch failed');
-        const data = await response.json();
+      const data = await fetchBlockchainStatus();
+      if (isMounted && data) {
         setBlockchainStatus(data);
-      } catch (error) {
-        // Only log serious failures, silent for initial connection attempts
-        if (!error.message?.includes('Failed to fetch')) {
-          console.error('Blockchain status sync issue:', error);
-        }
       }
     };
     checkStatus();
     const interval = setInterval(checkStatus, 30000); // Check every 30s
-    return () => clearInterval(interval);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
   }, []);
 
   return (

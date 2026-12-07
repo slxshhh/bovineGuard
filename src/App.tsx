@@ -17,6 +17,7 @@ import AnomaliesView from "@/components/views/AnomaliesView";
 import SecurityGuide from "@/components/views/SecurityGuide";
 import { ethers } from "ethers";
 import { CONTRACT_ADDRESS, BOVINE_CHAIN_ABI } from "@/lib/contracts";
+import { fetchBlockchainStatus, safeFetchJson, validateLocally, buildLocalMintResult } from "@/lib/api";
 
 export default function App() {
   const [alert, setAlert] = useState<any>(null);
@@ -107,22 +108,19 @@ export default function App() {
   }, [walletAddress, chainId]);
 
   useEffect(() => {
+    let isMounted = true;
     const fetchMetrics = async () => {
-      try {
-        const response = await fetch('/api/blockchain/status');
-        if (!response.ok) {
-          return; // Server might be rebooting
-        }
-        const data = await response.json();
+      const data = await fetchBlockchainStatus();
+      if (isMounted && data) {
         setBlockchainMetrics(data);
-      } catch (error) {
-        // Silently fail or log minimally to avoid console spam during restarts
-        console.debug('Metrics sync paused');
       }
     };
     fetchMetrics();
     const interval = setInterval(fetchMetrics, 10000); // Update every 10s
-    return () => clearInterval(interval);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
   }, []);
 
   /**
@@ -160,13 +158,12 @@ export default function App() {
     const hash = `0x${Math.random().toString(16).slice(2, 10)}...${Math.random().toString(16).slice(2, 6)}`;
 
     try {
-      const response = await fetch("/api/validate", {
+      const apiDiagnostic = await safeFetchJson<any>("/api/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dna, sender })
       });
-      
-      const diagnostic = await response.json();
+      const diagnostic = apiDiagnostic || validateLocally(dna, sender);
       
       // Forçar o título e severidade com base no tipo clicado para evitar falso-positivo de simulação
       const titles: Record<string, string> = {
@@ -427,13 +424,13 @@ export default function App() {
       }
 
       // 2. Se a blockchain confirmou (ou estamos em modo simulação pura sem carteira)
-      const response = await fetch("/api/mint", {
+      const apiResult = await safeFetchJson<any>("/api/mint", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dna: alert.dna, sender: alert.sender })
       });
       
-      const result = await response.json();
+      const result = apiResult || buildLocalMintResult(alert.dna);
       const hash = result.hash || `0x${Math.random().toString(16).slice(2, 10)}...${Math.random().toString(16).slice(2, 6)}`;
 
       addLog({
@@ -462,12 +459,9 @@ export default function App() {
 
   useEffect(() => {
     const checkSimulatorStatus = async () => {
-      try {
-        const response = await fetch('/api/simulator/status');
-        const data = await response.json();
+      const data = await safeFetchJson<{ enabled?: boolean }>('/api/simulator/status');
+      if (data && typeof data.enabled === 'boolean') {
         setSimulatorEnabled(data.enabled);
-      } catch (error) {
-        console.error('Failed to fetch simulator status:', error);
       }
     };
     checkSimulatorStatus();
