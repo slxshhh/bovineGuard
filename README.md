@@ -92,3 +92,58 @@ Each embryo receives a unique biological identifier (**DNA Fingerprinting**) con
 ├── ledger.json                    # Local persistence for registered assets
 ├── anomalies.json                 # Persisted SOC logs and anomaly history
 └── .env.example                   # Sample environment variables (VITE_CONTRACT_ADDRESS)
+````
+---
+
+### 🔧 Running Locally
+---
+
+**Prerequisites**
+
+Node.js 18+ (or higher) and npm
+MetaMask and/or OKX Wallet browser extension configured on the Polygon Amoy Testnet (Chain ID 80002) with testnet POL balance (available for free via the Faucets integrated into the wallet modal)
+
+**Steps**
+
+Clone the repository:
+````
+git clone [https://github.com/slxshhh/bovineGuard](https://github.com/slxshhh/bovineGuard)
+cd bovinechain-guard
+````
+Install dependencies:
+````
+npm install
+````
+
+Configure the environment variables from the template:
+````
+cp .env.example .env
+(By default, .env.example already points VITE_CONTRACT_ADDRESS to the deployed contract on Polygon Amoy: 0xE8Ad09a5120d1968E027cEE70F029876A9035920.)
+````
+
+Start the development server (Express + Vite on port 3000):
+````
+npm run dev
+````
+Open in your browser: http://localhost:3000
+
+**Available Scripts**
+````
+npm run dev — Starts the Express backend + Vite frontend in development mode (tsx server.ts)
+npm run build — Generates the production frontend bundle (vite build)
+npm run lint — Runs TypeScript type checking (tsc --noEmit)
+npm run start — Runs the server in production mode (node server.ts)
+````
+---
+### 📊 Results & Documented Limitations (Academic Context)
+---
+
+- Effective Anomaly Blocking: Duplication attempts (_registeredDNAs) and unauthorized access (onlyOwner) are blocked both at the SOC pre-flight layer and on-chain by the EVM, generating auditable records on PolygonScan Amoy.
+- Testnet Resilience: Using multiple public RPC providers alongside estimateGas fallbacks mitigates the instability common to test networks like Amoy.
+- Documented Limitations: The academic scope highlights the public visibility of on-chain metadata/hashes (requiring prior hashing to avoid exposing raw genetic sequences), gas fee (POL) dependency at large-scale herd operations, and middleware-level simulation for vectors such as reentrancy and front-running.
+
+---
+
+*This project was conceived and implemented with technical and scientific rigor for practical demonstration in an Undergraduate Computer Science Thesis.*
+
+---
