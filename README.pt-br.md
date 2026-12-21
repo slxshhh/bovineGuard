@@ -1,3 +1,7 @@
+ <p align="right">
+    <a href="./README.md">🇺🇸 English</a> | <strong>🇧🇷 Português</strong>
+  </p>
+
 # 🐄🛡️ BovineChain Guard — Plataforma de Tokenização de Embriões Bovinos & SOC
 
 ![React](https://img.shields.io/badge/React_19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
@@ -101,7 +105,7 @@ Cada embrião recebe um identificador biológico único (**DNA Fingerprinting**)
 ### Passos
 1. Clone o repositório:
    ```bash
-   git clone https://github.com/gianlucca/bovinechain-guard
+   git clone [https://github.com/slxshhh/bovineGuard](https://github.com/slxshhh/bovineGuard)
    cd bovinechain-guard
    ```
 2. Instale as dependências:
